@@ -1,0 +1,258 @@
+@using Microsoft.AspNetCore.Http
+@{
+    Layout = null;
+    var nombre = Context.Session.GetString("nombreCompleto") ?? Context.Session.GetString("usuario") ?? "";
+}
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <title>Usuarios de Login</title>
+    <style>
+        body{ margin:0; font-family:Arial; background-image:url('/Imagenes/Fondo.jpg'); background-size:cover; background-position:center; }
+        .capa{ background:rgba(0,0,0,0.6); min-height:100vh; padding:30px; }
+        .caja{ background:rgba(255,255,255,0.92); padding:20px; max-width:1100px; margin:auto; border-radius:10px; }
+        .grid{ display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+        @@media (max-width:800px){ .grid{ grid-template-columns:1fr; } }
+        input, select{ width:100%; padding:6px; margin-bottom:10px; box-sizing:border-box; }
+        .fila-botones{ display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+        button, a{ padding:8px 12px; color:white; border:none; text-decoration:none; border-radius:5px; cursor:pointer; }
+        .guardar{ background:#2ecc71; }
+        .cancelar{ background:#95a5a6; }
+        .parqueo{ background:#3498db; }
+        .clientes{ background:#16a085; }
+        .logout{ background:#e74c3c; margin-left:auto; }
+        .tarjeta{ border:1px solid #ddd; border-radius:10px; padding:14px; background:rgba(255,255,255,0.78); }
+        table{ width:100%; border-collapse:collapse; margin-top:20px; }
+        th, td{ border:1px solid #ccc; padding:8px; text-align:center; }
+        th{ background:#eee; }
+        .acciones button{ padding:6px 10px; border-radius:5px; margin:2px; }
+        .acciones .edit{ background:#f39c12; }
+        .acciones .del{ background:#e74c3c; }
+        .chip{ display:inline-block; padding:4px 8px; border-radius:999px; background:#ecf0f1; }
+    </style>
+</head>
+<body>
+<div class="capa">
+<div class="caja">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <h2 style="margin:0;">Usuarios de Login</h2>
+        <span class="chip">Sesión: <b>@nombre</b></span>
+        <span class="chip">Rol: <b>Administrador</b></span>
+        <br><a class="parqueo" asp-controller="Parqueo" asp-action="Index">Ir a Registro de Parqueo</a>
+            <a class="clientes" asp-controller="Usuarios" asp-action="Index">Clientes</a>
+            <a class="logout" asp-controller="Login" asp-action="Salir">Cerrar sesión</a> 
+         <br />
+    </div>
+
+    <div class="grid" style="margin-top:14px;">
+        <div class="tarjeta">
+            <form id="formLoginUser" onsubmit="return false;">
+                <input type="hidden" id="modoEdicion" value="">
+
+                <label>Usuario</label>
+                <input type="text" id="usuario" placeholder="Ej: operador1" required>
+
+                <label>Nombre completo</label>
+                <input type="text" id="nombreCompleto" placeholder="Ej: Juan Pérez" required>
+
+                <label>Contraseña</label>
+                <input type="text" id="clave" placeholder="Ej: 1234" required>
+
+                <label>Rol</label>
+                <select id="rol" required>
+                    <option value="">-- Seleccione --</option>
+                    <option>Administrador</option>
+                    <option>Encargado</option>
+                </select>
+
+                <label>Estado</label>
+                <select id="estado" required>
+                    <option value="">-- Seleccione --</option>
+                    <option>Activo</option>
+                    <option>Inactivo</option>
+                </select>
+
+                <div class="fila-botones">
+                    <button type="button" class="guardar" onclick="guardarUsuarioLogin()">Guardar</button>
+                    <button type="button" class="cancelar" onclick="cancelarEdicion()">Cancelar</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="tarjeta">
+            <h3 style="margin-top:0;">Consulta rápida</h3>
+            <label>Buscar por usuario</label>
+            <input type="text" id="buscarUsuario" placeholder="Digite el usuario..." oninput="cargarTabla()">
+
+            <label>Filtrar por rol</label>
+            <select id="filtroRol" onchange="cargarTabla()">
+                <option value="todos">Todos</option>
+                <option value="Administrador">Administrador</option>
+                <option value="Encargado">Encargado</option>
+            </select>
+
+            <div style="margin-top:12px; color:#333; line-height:1.4;">
+                <b>Permisos:</b><br>
+                Administrador: acceso total y creación de usuarios.<br>
+                Encargado: registro operativo sin edición ni eliminación de datos maestros.
+            </div>
+        </div>
+    </div>
+
+    <table id="tablaUsuariosLogin">
+        <thead>
+            <tr>
+                <th>Usuario</th>
+                <th>Nombre completo</th>
+                <th>Rol</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+</div>
+</div>
+
+<script>
+const KEY_LOGIN_USUARIOS = "autoscolombia_login_usuarios";
+
+function getJson(key){ try{ return JSON.parse(localStorage.getItem(key) || "[]"); }catch(e){ return []; } }
+function setJson(key, value){ localStorage.setItem(key, JSON.stringify(value)); }
+function texto(v){ return (v || "").trim(); }
+function normalizarUsuario(v){ return (v || "").trim().toLowerCase(); }
+
+function asegurarBase(){
+    let usuarios = getJson(KEY_LOGIN_USUARIOS);
+    if(!Array.isArray(usuarios)) usuarios = [];
+    const base = [
+        { usuario:"admin", nombreCompleto:"Juan Beltran", clave:"1234", rol:"Administrador", estado:"Activo" }
+     ];
+    base.forEach(b => {
+        const existe = usuarios.some(u => normalizarUsuario(u.usuario) === normalizarUsuario(b.usuario));
+        if(!existe) usuarios.push(b);
+    });
+    setJson(KEY_LOGIN_USUARIOS, usuarios);
+}
+
+function cargarTabla(){
+    asegurarBase();
+    const filtroUsuario = normalizarUsuario(document.getElementById('buscarUsuario').value);
+    const filtroRol = document.getElementById('filtroRol').value;
+    let usuarios = getJson(KEY_LOGIN_USUARIOS);
+
+    if(filtroUsuario){
+        usuarios = usuarios.filter(u => normalizarUsuario(u.usuario).includes(filtroUsuario));
+    }
+    if(filtroRol !== 'todos'){
+        usuarios = usuarios.filter(u => (u.rol || '') === filtroRol);
+    }
+
+    usuarios.sort((a,b) => normalizarUsuario(a.usuario).localeCompare(normalizarUsuario(b.usuario)));
+
+    const tbody = document.querySelector('#tablaUsuariosLogin tbody');
+    tbody.innerHTML = '';
+
+    usuarios.forEach(u => {
+        const protegido = ['admin','encargado'].includes(normalizarUsuario(u.usuario));
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${u.usuario || ''}</td>
+            <td>${u.nombreCompleto || ''}</td>
+            <td>${u.rol || ''}</td>
+            <td>${u.estado || ''}</td>
+            <td class="acciones">
+                <button class="edit" type="button" onclick="editarUsuarioLogin('${u.usuario}')">Editar</button>
+                <button class="del" type="button" onclick="eliminarUsuarioLogin('${u.usuario}')" ${protegido ? 'title="Usuario base"' : ''}>Eliminar</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function guardarUsuarioLogin(){
+    asegurarBase();
+    const usuario = normalizarUsuario(document.getElementById('usuario').value);
+    const nombreCompleto = texto(document.getElementById('nombreCompleto').value);
+    const clave = texto(document.getElementById('clave').value);
+    const rol = texto(document.getElementById('rol').value);
+    const estado = texto(document.getElementById('estado').value);
+    const modo = document.getElementById('modoEdicion').value;
+
+    if(!usuario || !nombreCompleto || !clave || !rol || !estado){
+        alert('Complete todos los campos.');
+        return;
+    }
+    if(!/^[a-zA-Z0-9._-]{3,20}$/.test(usuario)){
+        alert('El usuario debe tener entre 3 y 20 caracteres sin espacios.');
+        return;
+    }
+
+    let usuarios = getJson(KEY_LOGIN_USUARIOS);
+    const existe = usuarios.some(u => normalizarUsuario(u.usuario) === usuario);
+
+    if(modo === ''){
+        if(existe){
+            alert('Ese usuario ya existe.');
+            return;
+        }
+        usuarios.push({ usuario, nombreCompleto, clave, rol, estado });
+    }else{
+        const original = normalizarUsuario(modo);
+        const protegido = ['admin','encargado'].includes(original);
+        if(protegido && usuario !== original){
+            alert('No puedes cambiar el nombre de un usuario base.');
+            return;
+        }
+        if(usuario !== original && existe){
+            alert('No puedes cambiar el usuario a uno ya existente.');
+            return;
+        }
+        usuarios = usuarios.map(u => normalizarUsuario(u.usuario) === original ? { usuario, nombreCompleto, clave, rol, estado } : u);
+    }
+
+    setJson(KEY_LOGIN_USUARIOS, usuarios);
+    cancelarEdicion();
+    cargarTabla();
+}
+
+function editarUsuarioLogin(usuario){
+    asegurarBase();
+    const usuarios = getJson(KEY_LOGIN_USUARIOS);
+    const item = usuarios.find(u => normalizarUsuario(u.usuario) === normalizarUsuario(usuario));
+    if(!item) return;
+
+    document.getElementById('usuario').value = item.usuario || '';
+    document.getElementById('nombreCompleto').value = item.nombreCompleto || '';
+    document.getElementById('clave').value = item.clave || '';
+    document.getElementById('rol').value = item.rol || '';
+    document.getElementById('estado').value = item.estado || '';
+    document.getElementById('modoEdicion').value = item.usuario || '';
+}
+
+function eliminarUsuarioLogin(usuario){
+    const user = normalizarUsuario(usuario);
+    if(['admin'].includes(user)){
+        alert('Los usuarios base no se pueden eliminar.');
+        return;
+    }
+    if(!confirm('¿Seguro que deseas eliminar el usuario ' + usuario + '?')) return;
+
+    let usuarios = getJson(KEY_LOGIN_USUARIOS);
+    usuarios = usuarios.filter(u => normalizarUsuario(u.usuario) !== user);
+    setJson(KEY_LOGIN_USUARIOS, usuarios);
+    cargarTabla();
+}
+
+function cancelarEdicion(){
+    document.getElementById('modoEdicion').value = '';
+    document.getElementById('formLoginUser').reset();
+}
+
+asegurarBase();
+cargarTabla();
+</script>
+</body>
+</html>

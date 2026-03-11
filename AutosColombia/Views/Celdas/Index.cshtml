@@ -1,0 +1,133 @@
+@using Microsoft.AspNetCore.Http
+@{
+    Layout = null;
+    var nombre = Context.Session.GetString("nombreCompleto") ?? Context.Session.GetString("usuario") ?? "";
+    var rol = Context.Session.GetString("rol") ?? "";
+    var esAdmin = string.Equals(rol, "Administrador", StringComparison.OrdinalIgnoreCase);
+}
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <title>Celdas</title>
+    <style>
+        body{ margin:0; font-family: Arial; background-image: url('/Imagenes/Fondo.jpg'); background-size: cover; background-position:center; }
+        .capa{ background: rgba(0,0,0,0.6); min-height:100vh; padding:30px; }
+        .caja{ background: rgba(255,255,255,0.92); padding:20px; max-width:900px; margin:auto; border-radius:10px; }
+        input, select{ width:100%; padding:6px; margin-bottom:10px; box-sizing:border-box; }
+        .fila-botones{ display:flex; gap:10px; flex-wrap:wrap; margin-top:8px; }
+        button, a{ padding:8px 12px; color:white; border:none; text-decoration:none; border-radius:5px; cursor:pointer; }
+        .btn-guardar{ background:#2ecc71; } .btn-cancelar{ background:#95a5a6; } .btn-vehiculos{ background:#3498db; } .btn-logout{ background:#e74c3c; margin-left:auto; }
+        table{ width:100%; border-collapse: collapse; margin-top:20px; }
+        th, td{ border:1px solid #ccc; padding:8px; text-align:center; }
+        th{ background:#eee; }
+        .acciones button{ padding:6px 10px; border-radius:5px; }
+        .acciones .edit{ background:#f39c12; } .acciones .del{ background:#e74c3c; }
+        .chip{ display:inline-block; padding:4px 8px; border-radius:999px; background:#ecf0f1; color:#333; }
+    </style>
+</head>
+<body>
+<div class="capa"><div class="caja">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <h2 style="margin:0;">Registro de Celdas</h2>
+        <span class="chip">Usuario: <b>@nombre</b></span>
+        <span class="chip">Rol: <b>@rol</b></span>
+        
+        <a class="btn-vehiculos" asp-controller="Usuarios" asp-action="Index">Clientes</a>
+        @if(esAdmin){ <a class="btn-vehiculos" asp-controller="Accesos" asp-action="Index">Usuarios de Login</a> }
+        <a class="btn-vehiculos" asp-controller="Parqueo" asp-action="Index">Ir a Registro de Parqueo</a>
+        <a class="btn-vehiculos" asp-controller="Vehiculos" asp-action="Index">Ir a Vehículos</a>
+                    <a class="btn-logout" asp-controller="Login" asp-action="Salir">Cerrar sesión</a>
+                
+
+            </div>
+
+    <form id="formCelda" onsubmit="return false;">
+        
+        <input type="hidden" id="modoEdicion" value="">
+        <label>Código Celda</label>
+        <input type="text" id="codigo" placeholder="Ej: A01 B01 C01" required>
+                    
+        
+        
+        <label>Estado</label>
+        <select id="estado">
+            <option>Disponible</option>
+            <option>Ocupada</option>
+            <option>Inactiva</option>
+        </select>
+        
+        <div class="fila-botones">
+            <button type="button" class="btn-guardar" onclick="guardarCelda()">Guardar</button>
+            <button type="button" class="btn-cancelar" onclick="cancelarEdicion()">Cancelar</button>
+            
+        </div>
+        <small style="display:block; margin-top:8px; color:#333;">
+            * Las celdas son configuración del sistema. Solo el administrador puede crear, editar o eliminar.
+        </small>
+    </form>
+      
+    <table id="tablaCeldas">
+        <thead><tr><th>Código</th><th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody></tbody>
+    </table>
+</div></div>
+<script>
+const ES_ADMIN = @(esAdmin.ToString().ToLowerInvariant());
+const KEY_CELDAS = "autoscolombia_celdas";
+const KEY_PARQUEOS = "autoscolombia_parqueos";
+function getJson(key){ try{ return JSON.parse(localStorage.getItem(key) || "[]"); }catch(e){ return []; } }
+function setJson(key, value){ localStorage.setItem(key, JSON.stringify(value)); }
+function normalizarCodigo(codigo){ return (codigo || "").trim().toUpperCase(); }
+function cargarTabla(){
+    const celdas = getJson(KEY_CELDAS);
+    const tbody = document.querySelector("#tablaCeldas tbody"); tbody.innerHTML = "";
+    celdas.forEach(c => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${c.codigo}</td>
+            <td>${c.estado}</td>
+            <td class="acciones">
+                ${ES_ADMIN ? `<button class="edit" type="button" onclick="editarCelda('${c.codigo}')">Editar</button><button class="del" type="button" onclick="eliminarCelda('${c.codigo}')">Eliminar</button>` : `<span>Solo consulta</span>`}
+            </td>`;
+        tbody.appendChild(tr);
+    });
+}
+function guardarCelda(){
+    if(!ES_ADMIN){ alert('Solo el administrador puede gestionar celdas.'); return; }
+    let codigo = normalizarCodigo(document.getElementById("codigo").value);
+    let estado = document.getElementById("estado").value;
+    let modo = document.getElementById("modoEdicion").value;
+    if(!codigo){ alert("Ingrese código de celda"); return; }
+    let celdas = getJson(KEY_CELDAS);
+    const existe = celdas.some(c => c.codigo === codigo);
+    if(modo === ""){
+        if(existe){ alert("Esa celda ya existe."); return; }
+        celdas.push({ codigo, estado });
+    }else{
+        const codigoOriginal = modo;
+        if(codigo !== codigoOriginal && existe){ alert("No puede cambiar el código a uno que ya existe."); return; }
+        celdas = celdas.map(c => c.codigo === codigoOriginal ? { codigo, estado } : c);
+        if(codigo !== codigoOriginal){
+            let parqueos = getJson(KEY_PARQUEOS);
+            parqueos = parqueos.map(p => { if((p.celda || "") === codigoOriginal){ p.celda = codigo; } return p; });
+            setJson(KEY_PARQUEOS, parqueos);
+        }
+    }
+    setJson(KEY_CELDAS, celdas); cancelarEdicion(); cargarTabla();
+}
+function editarCelda(codigo){ if(!ES_ADMIN){ alert('Solo el administrador puede editar celdas.'); return; } const celda = getJson(KEY_CELDAS).find(c => c.codigo === codigo); if(!celda) return; document.getElementById("codigo").value = celda.codigo; document.getElementById("estado").value = celda.estado; document.getElementById("modoEdicion").value = celda.codigo; }
+function eliminarCelda(codigo){
+    if(!ES_ADMIN){ alert('Solo el administrador puede eliminar celdas.'); return; }
+    const parqueos = getJson(KEY_PARQUEOS);
+    const activos = parqueos.some(p => (p.celda || "") === codigo && !(p.salida && p.salida.trim() !== ""));
+    if(activos){ alert("No puedes eliminar esta celda porque tiene un vehículo activo (sin salida)."); return; }
+    if(!confirm("¿Seguro que deseas eliminar la celda " + codigo + "?")) return;
+    let celdas = getJson(KEY_CELDAS); celdas = celdas.filter(c => c.codigo !== codigo); setJson(KEY_CELDAS, celdas); cargarTabla();
+}
+function cancelarEdicion(){ document.getElementById("modoEdicion").value = ""; document.getElementById("formCelda").reset(); }
+cargarTabla();
+</script>
+</body>
+</html>
